@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Модерация - Отчет смены</title>
+    <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; background: #ebedf0; padding: 12px; margin: 0; }
+        .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        h2 { font-size: 18px; margin-top: 0; color: #222; }
+        label { display: block; font-size: 13px; color: #666; margin-bottom: 4px; margin-top: 10px; }
+        .req { color: #e64646; font-weight: 700; }
+        input[type="text"], textarea { width: 100%; padding: 8px 12px; box-sizing: border-box; border: 1px solid #dce1e6; border-radius: 8px; font-size: 14px; transition: border-color 0.15s; }
+        input.invalid { border-color: #e64646; background: #fff8f8; }
+        .stepper { display: flex; align-items: center; gap: 8px; }
+        .stepper input[type="number"] { flex: 1; padding: 8px 12px; box-sizing: border-box; border: 1px solid #dce1e6; border-radius: 8px; font-size: 14px; text-align: center; -moz-appearance: textfield; }
+        .stepper input[type="number"]::-webkit-outer-spin-button,
+        .stepper input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .step-btn { width: 42px; height: 36px; margin-top: 0; padding: 0; font-size: 18px; font-weight: 600; border-radius: 8px; background: #e5ebf1; color: #222; flex-shrink: 0; border: none; cursor: pointer; }
+        .step-btn:active { background: #d0dae3; }
+        button.main-btn { background: #2688eb; color: white; border: none; width: 100%; padding: 12px; border-radius: 8px; font-size: 15px; font-weight: 500; cursor: pointer; margin-top: 12px; }
+        button.main-btn:active { background: #1e75cb; }
+        button.secondary { background: #5e7285; }
+        button.secondary:active { background: #4c5d6e; }
+        button.success { background: #4bb34b; }
+        button.success:active { background: #3f9b3f; }
+        button.danger { background: #e64646; }
+        button.danger:active { background: #c93838; }
+        pre { background: #f2f3f5; padding: 10px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; word-break: break-word; margin: 0; }
+        .auto-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f0f2f5; font-size: 14px; }
+        .auto-row:last-child { border-bottom: none; }
+        .auto-val { font-weight: 600; color: #2688eb; }
+        .muted { font-size: 12px; color: #76787a; margin-top: 8px; }
+        .error-text { font-size: 12px; color: #e64646; margin-top: 4px; display: none; }
+        .history-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+        .history-item { border: 1px solid #e5e9ef; border-radius: 10px; padding: 10px 12px; background: #fafbfc; }
+        .history-item.edit-item { background: #f5f8fc; border-color: #dde6f2; padding: 8px 12px; }
+        .history-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #222; }
+        .history-meta { font-size: 12px; color: #76787a; margin-top: 4px; }
+        .history-actions { display: flex; gap: 8px; margin-top: 8px; }
+        .history-btn { width: auto; margin-top: 0; padding: 6px 10px; font-size: 12px; border-radius: 6px; border: none; color: #fff; background: #2688eb; cursor: pointer; }
+        .history-btn.copy { background: #4bb34b; }
+    </style>
+</head>
+<body>
+
+<label for="autoNick" style="margin-top: 0;">Ваш никнейм / прозвище <span class="req">*</span></label>
+<input type="text" id="autoNick" placeholder="Обязательно укажите никнейм или прозвище">
+<div class="error-text" id="autoNickError">Заполните никнейм перед автоподсчётом.</div>
+
+<div class="card" style="margin-top: 10px;">
+    <h2>Автоподсчёт за сутки (00:00–23:59)</h2>
+    <label for="autoDate">Дата для подсчёта (ДД.ММ.ГГ)</label>
+    <input type="text" id="autoDate" placeholder="ДД.ММ.ГГ">
+
+    <button class="main-btn secondary" onclick="loadAutoStats()">Обновить автоподсчёт за выбранную дату</button>
+    <div class="muted" id="autoStatus">Укажите никнейм и дату, затем нажмите обновление.</div>
+
+    <div id="autoStatsBox" style="display:none; margin-top: 12px;">
+        <div id="autoStatsList"></div>
+        <button class="main-btn success" onclick="applyAutoStatsToForm()">Подставить подсчитанное в поля отчёта</button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Сдача смены модератора</h2>
+
+    <label for="shiftDate">Дата смены (например, 01.12.26)</label>
+    <input type="text" id="shiftDate" placeholder="ДД.ММ.ГГ">
+
+    <label for="vkId">Ваш VK ID</label>
+    <input type="text" id="vkId" placeholder="ID или ссылка">
+
+    <label for="modName">Никнейм (Ответственный за смену) <span class="req">*</span></label>
+    <input type="text" id="modName" placeholder="Например: Риноши">
+    <div class="error-text" id="modNameError">Никнейм обязателен для отправки отчёта.</div>
+
+    <div id="numericFieldsContainer"></div>
+
+    <label for="comment">Комментарий / Примечание</label>
+    <textarea id="comment" placeholder="Дополнительно..."></textarea>
+
+    <button class="main-btn" onclick="submitReport()">Отправить в таблицу и сформировать отчет</button>
+</div>
+
+<div class="card" id="resultCard" style="display:none;">
+    <h2>Готовый текст отчета</h2>
+    <pre id="reportOutput"></pre>
+    <button class="main-btn success" onclick="copyReport()">Скопировать отчет</button>
+</div>
+
+<div class="card">
+    <h2>История действий</h2>
+    <div class="muted" id="historyEmpty">История пока пуста.</div>
+    <div class="history-list" id="historyList"></div>
+    <button class="main-btn danger" id="clearHistoryBtn" style="display:none;" onclick="clearHistory()">Очистить историю</button>
+</div>
+
+<script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwaFI_IN7W-IY2AaTmmz0gFhitOaP_RTk5tmgCTN7BlF3zNRhZxgFFhsnMqnY6iAsU/exec";
+    const HISTORY_STORAGE_KEY = "moderator_shift_history_v2";
+    const NICK_STORAGE_KEY = "moderator_saved_nick_v1";
+
+    const NUMERIC_FIELDS = [
+        { id: "reports", label: "Рассмотрено жалоб", reportPrefix: "Рассмотрено жалоб", suffix: "" },
+        { id: "bans", label: "Забанено (по факту хэштега #бан)", reportPrefix: "Забанено", suffix: "" },
+        { id: "forumBans", label: "Блокировок на форуме", reportPrefix: "Блокировок на форуме", suffix: "" },
+        { id: "mailAnswers", label: "Ответов на почту (#почта)", reportPrefix: "Ответов на почту", suffix: "" },
+        { id: "lineAnswers", label: "Ответов на линии", reportPrefix: "Ответов на линии", suffix: "" },
+        { id: "discRejected", label: "Отклонено дискуссий", reportPrefix: "Отклонено дискуссий", suffix: "" },
+        { id: "discApproved", label: "Одобрено дискуссий", reportPrefix: "Одобрено дискуссий", suffix: "" },
+        { id: "chatMod", label: "Модераций беседы", reportPrefix: "Модерация беседы", suffix: "" },
+        { id: "groupMod", label: "Модераций группы", reportPrefix: "Модерация группы", suffix: "" },
+        { id: "flags", label: "Флаг", reportPrefix: "Флаг", suffix: "" },
+        { id: "reborn", label: "Перерождено", reportPrefix: "Перерождено", suffix: "" },
+        { id: "stacksRestored", label: "Восстановлено стаков (шт.)", reportPrefix: "Восстановлено стаков", suffix: " шт." },
+        { id: "badgeRemoved", label: "Снято ВП и/или РА", reportPrefix: "Снято ВП и/или РА", suffix: "" }
+    ];
+
+    const AUTO_LABELS = [
+        ["updates", "Обновлений"],
+        ["groupings", "Группировок"],
+        ["curators", "Кураторств"],
+        ["discApproved", "Одобрено дискуссий"],
+        ["discRejected", "Отклонено дискуссий"],
+        ["delDisc", "Удалено старых дискуссий"],
+        ["delMsg", "Удалено сообщений в дискуссиях"],
+        ["cleanDisc", "Чисток дискуссий"],
+        ["forumAnswers", "Ответов на форуме"],
+        ["flags", "Флагов"],
+        ["forumBans", "Модераций форума"],
+        ["forumNickChange", "Смен ника (форум)"],
+        ["bans", "Банов (по факту #бан)"],
+        ["rebans", "Перебанов (по факту #перебан)"],
+        ["freezes", "Заморозок"],
+        ["sipReports", "Реакций на #жб_сип"],
+        ["stacksDel", "Удалено стаков"],
+        ["stacksRestored", "Восстановлено стаков"],
+        ["gameNickChange", "Смен игрового ника"],
+        ["stacksMove", "Переносов стаков"],
+        ["portalsMove", "Переносов переходов"],
+        ["unstuck", "Вытащено из текстур"],
+        ["reborn", "Перерождений"],
+        ["badgeRemoved", "Снято ВП и/или РА"],
+        ["mailAnswers", "Ответов на почту"],
+        ["lineAnswers", "Ответов на линии"],
+        ["chatMod", "Модераций беседы"],
+        ["groupMod", "Модераций группы"]
+    ];
+
+    let lastTotals = null;
+
+    function syncNicknames(sourceId, targetId) {
+        const val = document.getElementById(sourceId).value;
+        const target = document.getElementById(targetId);
+        if (target.value !== val) {
+            target.value = val;
+        }
+        try {
+            localStorage.setItem(NICK_STORAGE_KEY, val.trim());
+        } catch (e) {}
+    }
+
+    function setNickFieldError(inputId, errorId, hasError) {
+        const input = document.getElementById(inputId);
+        const err = document.getElementById(errorId);
+        if (hasError) {
+            input.classList.add("invalid");
+            err.style.display = "block";
+        } else {
+            input.classList.remove("invalid");
+            err.style.display = "none";
+        }
+    }
+
+    function sanitizeNonNegative(val) {
+        const num = parseInt(val, 10);
+        if (isNaN(num) || num < 0) return 0;
+        return num;
+    }
+
+    function setFieldValue(id, val) {
+        const el = document.getElementById(id);
+        if (!el) return 0;
+        const safe = sanitizeNonNegative(val);
+        el.value = safe;
+        return safe;
+    }
+
+    function recordFieldChange(field, oldVal, newVal, actionBadge) {
+        if (oldVal === newVal) return;
+        saveHistoryItem({
+            type: "edit",
+            title: `${actionBadge}: ${field.label}`,
+            time: formatNowTime(),
+            summary: `${oldVal} → ${newVal}`
+        });
+    }
+
+    function changeFieldValue(field, delta) {
+        const el = document.getElementById(field.id);
+        if (!el) return;
+        const oldVal = sanitizeNonNegative(el.value);
+        const newVal = Math.max(0, oldVal + delta);
+        el.value = newVal;
+        el.dataset.lastCommitted = String(newVal);
+        if (newVal !== oldVal) {
+            const badge = delta > 0 ? "+1" : "-1";
+            recordFieldChange(field, oldVal, newVal, badge);
+        }
+    }
+
+    function renderNumericFields() {
+        const container = document.getElementById("numericFieldsContainer");
+        container.innerHTML = "";
+
+        for (const field of NUMERIC_FIELDS) {
+            const lbl = document.createElement("label");
+            lbl.textContent = field.label;
+
+            const wrap = document.createElement("div");
+            wrap.className = "stepper";
+
+            const minusBtn = document.createElement("button");
+            minusBtn.type = "button";
+            minusBtn.className = "step-btn";
+            minusBtn.textContent = "-1";
+            minusBtn.onclick = () => changeFieldValue(field, -1);
+
+            const input = document.createElement("input");
+            input.type = "number";
+            input.id = field.id;
+            input.min = "0";
+            input.step = "1";
+            input.value = "0";
+            input.dataset.lastCommitted = "0";
+
+            input.addEventListener("input", () => {
+                if (input.value === "") return;
+                const clean = sanitizeNonNegative(input.value);
+                if (String(clean) !== input.value) {
+                    input.value = clean;
+                }
+            });
+
+            input.addEventListener("change", () => {
+                const newVal = sanitizeNonNegative(input.value);
+                input.value = newVal;
+                const oldVal = sanitizeNonNegative(input.dataset.lastCommitted);
+                input.dataset.lastCommitted = String(newVal);
+                recordFieldChange(field, oldVal, newVal, "Изменено");
+            });
+
+            input.addEventListener("blur", () => {
+                const newVal = sanitizeNonNegative(input.value);
+                input.value = newVal;
+                const oldVal = sanitizeNonNegative(input.dataset.lastCommitted);
+                input.dataset.lastCommitted = String(newVal);
+                recordFieldChange(field, oldVal, newVal, "Изменено");
+            });
+
+            const plusBtn = document.createElement("button");
+            plusBtn.type = "button";
+            plusBtn.className = "step-btn";
+            plusBtn.textContent = "+1";
+            plusBtn.onclick = () => changeFieldValue(field, 1);
+
+            wrap.appendChild(minusBtn);
+            wrap.appendChild(input);
+            wrap.appendChild(plusBtn);
+
+            container.appendChild(lbl);
+            container.appendChild(wrap);
+        }
+    }
+
+    function syncCommittedInputs() {
+        for (const field of NUMERIC_FIELDS) {
+            const el = document.getElementById(field.id);
+            if (el) {
+                el.dataset.lastCommitted = String(sanitizeNonNegative(el.value));
+            }
+        }
+    }
+
+    function getHistory() {
+        try {
+            const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function saveHistoryItem(item) {
+        const list = getHistory();
+        list.unshift(item);
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list.slice(0, 60)));
+        renderHistory();
+    }
+
+    function clearHistory() {
+        localStorage.removeItem(HISTORY_STORAGE_KEY);
+        renderHistory();
+    }
+
+    function formatNowTime() {
+        const d = new Date();
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const hh = String(d.getHours()).padStart(2, "0");
+        const min = String(d.getMinutes()).padStart(2, "0");
+        const sec = String(d.getSeconds()).padStart(2, "0");
+        return `${dd}.${mm} ${hh}:${min}:${sec}`;
+    }
+
+    function renderHistory() {
+        const list = getHistory();
+        const listEl = document.getElementById("historyList");
+        const emptyEl = document.getElementById("historyEmpty");
+        const clearBtn = document.getElementById("clearHistoryBtn");
+
+        listEl.innerHTML = "";
+        if (!list.length) {
+            emptyEl.style.display = "block";
+            clearBtn.style.display = "none";
+            return;
+        }
+
+        emptyEl.style.display = "none";
+        clearBtn.style.display = "block";
+
+        list.forEach((item) => {
+            const card = document.createElement("div");
+            card.className = item.type === "edit" ? "history-item edit-item" : "history-item";
+
+            const top = document.createElement("div");
+            top.className = "history-top";
+            top.innerHTML = `<span>${item.title}</span><span>${item.time}</span>`;
+
+            const meta = document.createElement("div");
+            meta.className = "history-meta";
+            meta.textContent = item.summary || "";
+
+            card.appendChild(top);
+            if (item.summary) card.appendChild(meta);
+
+            if (item.reportText) {
+                const actions = document.createElement("div");
+                actions.className = "history-actions";
+
+                const showBtn = document.createElement("button");
+                showBtn.type = "button";
+                showBtn.className = "history-btn";
+                showBtn.textContent = "Открыть текст";
+                showBtn.onclick = () => {
+                    document.getElementById("reportOutput").innerText = item.reportText;
+                    document.getElementById("resultCard").style.display = "block";
+                    document.getElementById("resultCard").scrollIntoView({ behavior: "smooth" });
+                };
+
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.className = "history-btn copy";
+                copyBtn.textContent = "Скопировать";
+                copyBtn.onclick = () => {
+                    navigator.clipboard.writeText(item.reportText).then(() => {
+                        alert("Отчет из истории скопирован!");
+                    });
+                };
+
+                actions.appendChild(showBtn);
+                actions.appendChild(copyBtn);
+                card.appendChild(actions);
+            }
+
+            listEl.appendChild(card);
+        });
+    }
+
+    renderNumericFields();
+    renderHistory();
+
+    try {
+        const savedNick = localStorage.getItem(NICK_STORAGE_KEY);
+        if (savedNick) {
+            document.getElementById("autoNick").value = savedNick;
+            document.getElementById("modName").value = savedNick;
+        }
+    } catch (e) {}
+
+    document.getElementById("autoNick").addEventListener("input", () => {
+        setNickFieldError("autoNick", "autoNickError", false);
+        syncNicknames("autoNick", "modName");
+    });
+
+    document.getElementById("modName").addEventListener("input", () => {
+        setNickFieldError("modName", "modNameError", false);
+        syncNicknames("modName", "autoNick");
+    });
+
+    vkBridge.send("VKWebAppInit");
+
+    const now = new Date();
+    const day = String(now.getDate()).padStart(2, "0");
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const year = String(now.getFullYear()).slice(-2);
+    const formattedToday = `${day}.${month}.${year}`;
+
+    document.getElementById("shiftDate").value = formattedToday;
+    document.getElementById("autoDate").value = formattedToday;
+
+    vkBridge.send("VKWebAppGetUserInfo").then(data => {
+        document.getElementById("vkId").value = data.id;
+    }).catch(err => console.log(err));
+
+    function loadAutoStats() {
+        const nickVal = document.getElementById("autoNick").value.trim();
+        if (!nickVal) {
+            setNickFieldError("autoNick", "autoNickError", true);
+            document.getElementById("autoNick").focus();
+            alert("Сначала укажите ваш никнейм или прозвище над блоком автоподсчёта.");
+            return;
+        }
+        setNickFieldError("autoNick", "autoNickError", false);
+
+        const dateVal = document.getElementById("autoDate").value.trim();
+        if (!dateVal) {
+            alert("Укажите дату в формате ДД.ММ.ГГ");
+            return;
+        }
+
+        const statusEl = document.getElementById("autoStatus");
+        statusEl.innerText = "Загрузка данных за " + dateVal + " (00:00–23:59) для " + nickVal + "...";
+
+        const url = `${WEB_APP_URL}?date=${encodeURIComponent(dateVal)}&nickname=${encodeURIComponent(nickVal)}`;
+        fetch(url)
+            .then(resp => resp.json())
+            .then(res => {
+                lastTotals = res.totals || {};
+                const listEl = document.getElementById("autoStatsList");
+                listEl.innerHTML = "";
+
+                let totalActions = 0;
+                for (const [key, label] of AUTO_LABELS) {
+                    const val = sanitizeNonNegative(lastTotals[key]);
+                    totalActions += val;
+
+                    const row = document.createElement("div");
+                    row.className = "auto-row";
+                    row.innerHTML = `<span>${label}</span><span class="auto-val">${val}</span>`;
+                    listEl.appendChild(row);
+                }
+
+                document.getElementById("autoStatsBox").style.display = "block";
+                statusEl.innerText = `${nickVal} | Дата ${dateVal} (00:00–23:59): учтено единиц по хэштегам — ${totalActions}.`;
+
+                saveHistoryItem({
+                    type: "auto",
+                    title: `Автоподсчёт за ${dateVal}`,
+                    time: formatNowTime(),
+                    summary: `Никнейм: ${nickVal} | Сумма: ${totalActions}`
+                });
+            })
+            .catch(err => {
+                statusEl.innerText = "Не удалось загрузить автоподсчёт: " + err;
+            });
+    }
+
+    function applyAutoStatsToForm() {
+        if (!lastTotals) return;
+
+        const nickVal = document.getElementById("autoNick").value.trim();
+        if (nickVal) {
+            document.getElementById("modName").value = nickVal;
+            setNickFieldError("modName", "modNameError", false);
+        }
+
+        const dateVal = document.getElementById("autoDate").value.trim();
+        document.getElementById("shiftDate").value = dateVal;
+        for (const field of NUMERIC_FIELDS) {
+            if (field.id in lastTotals) {
+                setFieldValue(field.id, lastTotals[field.id]);
+            }
+        }
+        syncCommittedInputs();
+
+        saveHistoryItem({
+            type: "apply",
+            title: `Подставлен автоподсчёт за ${dateVal || "дату"}`,
+            time: formatNowTime(),
+            summary: nickVal ? `Никнейм: ${nickVal}` : "Значения перенесены в форму"
+        });
+
+        alert("Значения подставлены в форму отчёта.");
+    }
+
+    function submitReport() {
+        const modNameVal = document.getElementById("modName").value.trim();
+        if (!modNameVal) {
+            setNickFieldError("modName", "modNameError", true);
+            document.getElementById("modName").focus();
+            alert("Заполните поле «Никнейм (Ответственный за смену)» — оно обязательно.");
+            return;
+        }
+        setNickFieldError("modName", "modNameError", false);
+        document.getElementById("autoNick").value = modNameVal;
+
+        const values = {};
+        for (const field of NUMERIC_FIELDS) {
+            values[field.id] = setFieldValue(field.id, document.getElementById(field.id).value);
+        }
+        syncCommittedInputs();
+
+        const data = {
+            date: document.getElementById("shiftDate").value,
+            vkId: document.getElementById("vkId").value,
+            moderatorName: modNameVal,
+            nickname: modNameVal,
+            reports: values.reports,
+            bans: values.bans,
+            forumBans: values.forumBans,
+            mailAnswers: values.mailAnswers,
+            lineAnswers: values.lineAnswers,
+            discRejected: values.discRejected,
+            discApproved: values.discApproved,
+            chatMod: values.chatMod,
+            groupMod: values.groupMod,
+            flags: values.flags,
+            reborn: values.reborn,
+            stacksRestored: values.stacksRestored,
+            badgeRemoved: values.badgeRemoved,
+            comment: document.getElementById("comment").value
+        };
+
+        let text = `#смена за ${data.date}\n\n`;
+        for (const field of NUMERIC_FIELDS) {
+            const val = values[field.id];
+            if (val > 0) {
+                text += `${field.reportPrefix}: ${val}${field.suffix}\n`;
+            }
+        }
+        if (data.comment.trim()) text += `Комментарий: ${data.comment.trim()}\n`;
+        text += `\nОтветственный за смену: ${modNameVal}`;
+
+        document.getElementById("reportOutput").innerText = text;
+        document.getElementById("resultCard").style.display = "block";
+
+        saveHistoryItem({
+            type: "report",
+            title: `Отчёт за ${data.date || "без даты"}`,
+            time: formatNowTime(),
+            summary: `Ответственный: ${modNameVal}`,
+            reportText: text
+        });
+
+        fetch(WEB_APP_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data)
+        }).then(() => {
+            console.log("Отправлено в таблицу");
+        }).catch(err => alert("Ошибка отправки: " + err));
+    }
+
+    function copyReport() {
+        const text = document.getElementById("reportOutput").innerText;
+        navigator.clipboard.writeText(text).then(() => {
+            alert("Отчет скопирован в буфер обмена!");
+        });
+    }
+</script>
+
+</body>
+</html>

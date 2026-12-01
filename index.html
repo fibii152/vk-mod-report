@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Модерация - Отчет смены</title>
+    <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; background: #ebedf0; padding: 12px; margin: 0; }
+        .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        h2 { font-size: 18px; margin-top: 0; color: #222; }
+        label { display: block; font-size: 13px; color: #666; margin-bottom: 4px; margin-top: 10px; }
+        input, textarea { width: 100%; padding: 8px 12px; box-sizing: border-box; border: 1px solid #dce1e6; border-radius: 8px; font-size: 14px; }
+        button { background: #2688eb; color: white; border: none; width: 100%; padding: 12px; border-radius: 8px; font-size: 15px; font-weight: 500; cursor: pointer; margin-top: 12px; }
+        button:active { background: #1e75cb; }
+        button.secondary { background: #5e7285; }
+        button.secondary:active { background: #4c5d6e; }
+        button.success { background: #4bb34b; }
+        button.success:active { background: #3f9b3f; }
+        pre { background: #f2f3f5; padding: 10px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; word-break: break-word; margin: 0; }
+        .auto-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f0f2f5; font-size: 14px; }
+        .auto-row:last-child { border-bottom: none; }
+        .auto-val { font-weight: 600; color: #2688eb; }
+        .muted { font-size: 12px; color: #76787a; margin-top: 8px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Автоподсчёт за сутки (00:00–23:59)</h2>
+    <label>Дата для подсчёта (ДД.ММ.ГГ)</label>
+    <input type="text" id="autoDate" placeholder="ДД.ММ.ГГ">
+
+    <button class="secondary" onclick="loadAutoStats()">Обновить автоподсчёт за выбранную дату</button>
+    <div class="muted" id="autoStatus">Выберите дату и нажмите обновление.</div>
+
+    <div id="autoStatsBox" style="display:none; margin-top: 12px;">
+        <div id="autoStatsList"></div>
+        <button class="success" onclick="applyAutoStatsToForm()">Подставить подсчитанное в поля отчёта</button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Сдача смены модератора</h2>
+
+    <label>Дата смены (например, 01.12.26)</label>
+    <input type="text" id="shiftDate" placeholder="ДД.ММ.ГГ">
+
+    <label>Ваш VK ID</label>
+    <input type="text" id="vkId" placeholder="ID или ссылка">
+
+    <label>Никнейм (Ответственный за смену)</label>
+    <input type="text" id="modName" placeholder="Например: Риноши">
+
+    <label>Рассмотрено жалоб</label>
+    <input type="number" id="reports" value="0">
+
+    <label>Забанено (по факту хэштега #бан)</label>
+    <input type="number" id="bans" value="0">
+
+    <label>Блокировок на форуме</label>
+    <input type="number" id="forumBans" value="0">
+
+    <label>Ответов на линии</label>
+    <input type="number" id="lineAnswers" value="0">
+
+    <label>Отклонено дискуссий</label>
+    <input type="number" id="discRejected" value="0">
+
+    <label>Одобрено дискуссий</label>
+    <input type="number" id="discApproved" value="0">
+
+    <label>Модерация беседы / форума</label>
+    <input type="number" id="chatMod" value="0">
+
+    <label>Флаг</label>
+    <input type="number" id="flags" value="0">
+
+    <label>Перерождено</label>
+    <input type="number" id="reborn" value="0">
+
+    <label>Восстановлено стаков (шт.)</label>
+    <input type="number" id="stacksRestored" value="0">
+
+    <label>Снят значок</label>
+    <input type="number" id="badgeRemoved" value="0">
+
+    <label>Комментарий / Примечание</label>
+    <textarea id="comment" placeholder="Дополнительно..."></textarea>
+
+    <button onclick="submitReport()">Отправить в таблицу и сформировать отчет</button>
+</div>
+
+<div class="card" id="resultCard" style="display:none;">
+    <h2>Готовый текст отчета</h2>
+    <pre id="reportOutput"></pre>
+    <button class="success" onclick="copyReport()">Скопировать отчет</button>
+</div>
+
+<script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyiTcimls0rN3PtOTwsjBecCplP3icVescoEN3lgonlX00OMaat1KCeoP2hNmLPMR8/exec";
+
+    const AUTO_LABELS = [
+        ["updates", "Обновлений"],
+        ["groupings", "Группировок"],
+        ["curators", "Кураторств"],
+        ["discApproved", "Одобрено дискуссий"],
+        ["discRejected", "Отклонено дискуссий"],
+        ["delDisc", "Удалено старых дискуссий"],
+        ["delMsg", "Удалено сообщений в дискуссиях"],
+        ["cleanDisc", "Чисток дискуссий"],
+        ["forumAnswers", "Ответов на форуме (#ответ_форум)"],
+        ["flags", "Флагов"],
+        ["forumBans", "Модераций форума"],
+        ["forumNickChange", "Смен ника (форум, #смена_ник)"],
+        ["bans", "Банов (по факту #бан)"],
+        ["rebans", "Перебанов (по факту #перебан)"],
+        ["unbans", "Разбанов (#разбан)"],
+        ["freezes", "Заморозок (#заморозка)"],
+        ["sipReports", "Реакций на #жб_сип"],
+        ["stacksDel", "Удалено стаков"],
+        ["stacksRestored", "Восстановлено стаков"],
+        ["gameNickChange", "Смен игрового ника (#ник)"],
+        ["stacksMove", "Переносов стаков"],
+        ["portalsMove", "Переносов переходов"],
+        ["unstuck", "Вытащено из текстур"],
+        ["reborn", "Перерождений"],
+        ["badgeRemoved", "Снято значков"],
+        ["mailAnswers", "Ответов на почту (#почта)"],
+        ["lineAnswers", "Ответов на линии"],
+        ["chatMod", "Модераций беседы"],
+        ["groupMod", "Модераций группы"]
+    ];
+
+    let lastTotals = null;
+
+    vkBridge.send('VKWebAppInit');
+
+    const now = new Date();
+    const day = String(now.getDate()).padStart(2, '0');
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const year = String(now.getFullYear()).slice(-2);
+    const formattedToday = `${day}.${month}.${year}`;
+
+    document.getElementById('shiftDate').value = formattedToday;
+    document.getElementById('autoDate').value = formattedToday;
+
+    vkBridge.send('VKWebAppGetUserInfo').then(data => {
+        document.getElementById('vkId').value = data.id;
+    }).catch(err => console.log(err));
+
+    function loadAutoStats() {
+        const dateVal = document.getElementById('autoDate').value.trim();
+        if (!dateVal) {
+            alert('Укажите дату в формате ДД.ММ.ГГ');
+            return;
+        }
+
+        const statusEl = document.getElementById('autoStatus');
+        statusEl.innerText = 'Загрузка данных за ' + dateVal + ' (00:00–23:59)...';
+
+        fetch(`${WEB_APP_URL}?date=${encodeURIComponent(dateVal)}`)
+            .then(resp => resp.json())
+            .then(res => {
+                lastTotals = res.totals || {};
+                const listEl = document.getElementById('autoStatsList');
+                listEl.innerHTML = '';
+
+                let totalActions = 0;
+                for (const [key, label] of AUTO_LABELS) {
+                    const val = Number(lastTotals[key]) || 0;
+                    totalActions += val;
+
+                    const row = document.createElement('div');
+                    row.className = 'auto-row';
+                    row.innerHTML = `<span>${label}</span><span class="auto-val">${val}</span>`;
+                    listEl.appendChild(row);
+                }
+
+                document.getElementById('autoStatsBox').style.display = 'block';
+                statusEl.innerText = `Дата ${dateVal} (00:00–23:59): всего учтено единиц по хэштегам — ${totalActions}.`;
+            })
+            .catch(err => {
+                statusEl.innerText = 'Не удалось загрузить автоподсчёт: ' + err;
+            });
+    }
+
+    function applyAutoStatsToForm() {
+        if (!lastTotals) return;
+
+        document.getElementById('shiftDate').value = document.getElementById('autoDate').value.trim();
+        document.getElementById('bans').value = Number(lastTotals.bans) || 0;
+        document.getElementById('forumBans').value = Number(lastTotals.forumBans) || 0;
+        document.getElementById('lineAnswers').value = Number(lastTotals.lineAnswers) || 0;
+        document.getElementById('discRejected').value = Number(lastTotals.discRejected) || 0;
+        document.getElementById('discApproved').value = Number(lastTotals.discApproved) || 0;
+        document.getElementById('chatMod').value = Number(lastTotals.chatMod) || 0;
+        document.getElementById('flags').value = Number(lastTotals.flags) || 0;
+        document.getElementById('reborn').value = Number(lastTotals.reborn) || 0;
+        document.getElementById('stacksRestored').value = Number(lastTotals.stacksRestored) || 0;
+        document.getElementById('badgeRemoved').value = Number(lastTotals.badgeRemoved) || 0;
+
+        alert('Значения подставлены в форму отчёта.');
+    }
+
+    function submitReport() {
+        const data = {
+            date: document.getElementById('shiftDate').value,
+            vkId: document.getElementById('vkId').value,
+            moderatorName: document.getElementById('modName').value,
+            reports: document.getElementById('reports').value,
+            bans: document.getElementById('bans').value,
+            forumBans: document.getElementById('forumBans').value,
+            lineAnswers: document.getElementById('lineAnswers').value,
+            discRejected: document.getElementById('discRejected').value,
+            discApproved: document.getElementById('discApproved').value,
+            chatMod: document.getElementById('chatMod').value,
+            flags: document.getElementById('flags').value,
+            reborn: document.getElementById('reborn').value,
+            stacksRestored: document.getElementById('stacksRestored').value,
+            badgeRemoved: document.getElementById('badgeRemoved').value,
+            comment: document.getElementById('comment').value
+        };
+
+        let text = `#смена за ${data.date}\n\n`;
+        if (Number(data.reports) > 0) text += `Рассмотрено жалоб: ${data.reports}\n`;
+        if (Number(data.bans) > 0) text += `Забанено: ${data.bans}\n`;
+        if (Number(data.forumBans) > 0) text += `Блокировок на форуме: ${data.forumBans}\n`;
+        if (Number(data.lineAnswers) > 0) text += `Ответов на линии: ${data.lineAnswers}\n`;
+        if (Number(data.discRejected) > 0) text += `Отклонено дискуссий: ${data.discRejected}\n`;
+        if (Number(data.discApproved) > 0) text += `Одобрено дискуссий: ${data.discApproved}\n`;
+        if (Number(data.chatMod) > 0) text += `Модерация беседы: ${data.chatMod}\n`;
+        if (Number(data.flags) > 0) text += `Флаг: ${data.flags}\n`;
+        if (Number(data.reborn) > 0) text += `Перерождено: ${data.reborn}\n`;
+        if (Number(data.stacksRestored) > 0) text += `Восстановлено стаков: ${data.stacksRestored} шт.\n`;
+        if (Number(data.badgeRemoved) > 0) text += `Снят значок: ${data.badgeRemoved}\n`;
+        if (data.comment.trim()) text += `Комментарий: ${data.comment.trim()}\n`;
+        text += `\nОтветственный за смену: ${data.moderatorName}`;
+
+        document.getElementById('reportOutput').innerText = text;
+        document.getElementById('resultCard').style.display = 'block';
+
+        fetch(WEB_APP_URL, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        }).then(() => {
+            console.log('Отправлено в таблицу');
+        }).catch(err => alert('Ошибка отправки: ' + err));
+    }
+
+    function copyReport() {
+        const text = document.getElementById('reportOutput').innerText;
+        navigator.clipboard.writeText(text).then(() => {
+            alert('Отчет скопирован в буфер обмена!');
+        });
+    }
+</script>
+
+</body>
+</html>
